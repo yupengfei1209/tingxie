@@ -28,6 +28,77 @@ let COUNTDOWN_SECONDS = 15;
 const STORAGE_KEY = 'dictation_mistakes';
 const SETTINGS_KEY = 'dictation_settings';
 
+// 防锁屏：用无声音频保持 iOS Safari 活跃
+let wakeLockAudio = null;
+let wakeLockEnabled = false;
+
+function enableWakeLock() {
+    if (wakeLockEnabled) return;
+    try {
+        // 方案1: Wake Lock API（Chrome/Edge支持）
+        if ('wakeLock' in navigator) {
+            navigator.wakeLock.request('screen').catch(() => {});
+        }
+        // 方案2: 无声音频循环（iOS Safari 核心方案）
+        if (!wakeLockAudio) {
+            // 创建一个极短的无声音频（使用 Web Audio API 生成）
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const buffer = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.5, audioCtx.sampleRate);
+            // 静音内容（全是0）
+            const channelData = buffer.getChannelData(0);
+            for (let i = 0; i < channelData.length; i++) channelData[i] = 0;
+
+            // 用 MediaElementSource 方案 — 创建 audio 元素
+            const blob = generateSilentWav();
+            wakeLockAudio = new Audio(URL.createObjectURL(blob));
+            wakeLockAudio.loop = true;
+            wakeLockAudio.volume = 0.01; // 极低音量
+        }
+        wakeLockAudio.play().catch(() => {});
+        wakeLockEnabled = true;
+    } catch (e) {
+        console.log('防锁屏启动失败:', e);
+    }
+}
+
+function disableWakeLock() {
+    if (wakeLockAudio) {
+        wakeLockAudio.pause();
+    }
+    wakeLockEnabled = false;
+}
+
+// 生成一个最小的静音 WAV 文件
+function generateSilentWav() {
+    const sampleRate = 8000;
+    const duration = 1; // 1秒
+    const numSamples = sampleRate * duration;
+    const byteRate = sampleRate * 2;
+    const blockAlign = 2;
+    const dataSize = numSamples * 2;
+    const buffer = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(buffer);
+
+    // WAV header
+    const writeStr = (offset, str) => { for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i)); };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + dataSize, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // mono
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, byteRate, true);
+    view.setUint16(32, blockAlign, true);
+    view.setUint16(34, 16, true); // 16-bit
+    writeStr(36, 'data');
+    view.setUint32(40, dataSize, true);
+    // 静音数据（全0，已默认初始化）
+
+    return new Blob([buffer], { type: 'audio/wav' });
+}
+
 // ============================================================
 //  初始化
 // ============================================================
@@ -259,6 +330,9 @@ function startDictation() {
     unlock.volume = 0;
     speechSynthesis.speak(unlock);
 
+    // 启用防锁屏
+    enableWakeLock();
+
     dictationIndex = 0;
     isPaused = false;
     isPlaying = false;
@@ -437,6 +511,7 @@ function forceExit() {
     if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
     isPaused = false;
     isPlaying = false;
+    disableWakeLock();
     document.getElementById('modal-exit').style.display = 'none';
     showPage('page-select');
 }
@@ -445,14 +520,18 @@ function finishDictation() {
     speechSynthesis.cancel();
     if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
     isPlaying = false;
+    disableWakeLock();
     renderReviewPage();
     showPage('page-review');
 }
 
-// 页面可见性
+// 页面可见性：切回前台时尝试恢复
 document.addEventListener('visibilitychange', () => {
-    if (document.hidden && !isPaused && document.getElementById('page-dictation').classList.contains('active')) {
-        togglePause();
+    if (!document.hidden && document.getElementById('page-dictation').classList.contains('active')) {
+        // 从后台恢复时，重新激活音频防锁屏
+        if (wakeLockEnabled && wakeLockAudio) {
+            wakeLockAudio.play().catch(() => {});
+        }
     }
 });
 
@@ -706,6 +785,8 @@ function retryMistakes() {
     document.getElementById('dictation-unit-name').textContent = '📕 错题重练';
     updateDictationUI();
     showPage('page-dictation');
+
+    enableWakeLock();
 
     const unlock = new SpeechSynthesisUtterance('');
     unlock.volume = 0;
