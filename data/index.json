@@ -1,0 +1,46 @@
+{
+  "subjects": [
+    {
+      "id": "english",
+      "name": "英语（沪教版）",
+      "icon": "🔤",
+      "ttsLang": "en-US",
+      "ttsRate": 0.75,
+      "wordLabel": "单词",
+      "grades": [
+        {
+          "id": "3",
+          "name": "三年级",
+          "semesters": [
+            {
+              "id": "下册",
+              "name": "下册",
+              "dataFile": "english/grade3-down.json"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "chinese",
+      "name": "语文（人教版）",
+      "icon": "📖",
+      "ttsLang": "zh-CN",
+      "ttsRate": 0.85,
+      "wordLabel": "词语",
+      "grades": [
+        {
+          "id": "3",
+          "name": "三年级",
+          "semesters": [
+            {
+              "id": "下册",
+              "name": "下册",
+              "dataFile": "chinese/grade3-down.json"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
